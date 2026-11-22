@@ -801,7 +801,7 @@
     // point a newcomer at the one thing to do next.
     if (justGave) {
       const next = kids.length ? "" : `<span class="sub">${t("While you are here, pick your school below to see its lunch menu and games.")}</span>`;
-      for (const box of boxes) box.innerHTML = `<div class="fund-thanks" role="status"><b>${t("Thank you for your gift.")}</b><span class="sub">${esc(t("It goes to {who}.", { who: give.recipient }))}</span>${next}</div>`;
+      for (const box of boxes) box.innerHTML = `<div class="fund-thanks" role="status"><b>${esc(t("Thank you for supporting {who}.", { who: give.recipient }))}</b>${next}</div>`;
       return;
     }
     const money = (n) => `$${Math.round(n).toLocaleString("en-US")}`;

@@ -25,17 +25,49 @@ const SHELL = [
 
 const SHELL_PATHS = new Set(SHELL.map((p) => new URL(p, self.location.href).pathname));
 
+// A release is saved whole or not at all: every file is fetched fresh, and if
+// one fails nothing is kept and the phone stays on the release it has.
+const KEEP = (k) => k === CACHE || k === FONT_CACHE || k === "sfp-local";
+let stuck = [];
+
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    await (await caches.open(CACHE)).addAll(SHELL.map((p) => new Request(p, { cache: "no-cache" })));
+    // Replacing an older release: note any open screen that is not working.
+    if ((await caches.keys()).some((k) => !KEEP(k))) stuck = await silentScreens();
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== FONT_CACHE && k !== "sfp-local").map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  e.waitUntil((async () => {
+    await Promise.all((await caches.keys()).filter((k) => !KEEP(k)).map((k) => caches.delete(k)));
+    await self.clients.claim();
+    // Not awaited: the reload it starts is served only once this step is done.
+    for (const id of stuck) self.clients.get(id).then((c) => c && c.navigate(c.url)).catch(() => {});
+    stuck = [];
+  })());
 });
+
+// A working app answers "are you there" and moves itself to the new release
+// (it waits for an open sheet to close first). A screen that does not answer
+// was drawn from files that no longer work together, such as a page from one
+// release with code from another. It cannot fix itself, so it is reloaded
+// once the new release is in place. Asked while installing, when waiting
+// holds nothing up.
+async function silentScreens() {
+  const isApp = (c) => { try { return SHELL_PATHS.has(new URL(c.url).pathname); } catch { return false; } };
+  const open = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter(isApp);
+  if (!open.length) return [];
+  const alive = new Set();
+  for (const c of open) {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = () => alive.add(c.id);
+    try { c.postMessage({ type: "sfp-release" }, [ch.port2]); } catch { /* gone */ }
+  }
+  await new Promise((r) => setTimeout(r, 2500));
+  return open.filter((c) => !alive.has(c.id)).map((c) => c.id);
+}
 
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
@@ -72,16 +104,15 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
+  // The app itself comes only from this release's saved copy, and that copy
+  // is never changed one file at a time. (It used to be refreshed file by
+  // file in the background; a phone that closed the app partway kept a new
+  // page with old code, and showed a blank screen on its next open.) A new
+  // release arrives whole, through install above.
   e.respondWith(
-    caches.match(e.request).then((cached) => {
-      const network = fetch(e.request)
-        .then((res) => {
-          if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
+    caches.open(CACHE)
+      .then((c) => c.match(e.request, { ignoreSearch: true }))
+      .then((cached) => cached || fetch(e.request))
   );
 });
 

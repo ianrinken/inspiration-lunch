@@ -3949,6 +3949,11 @@
       reloaded = true;
       location.reload();
     });
+    // A new release asks every open screen whether it is working. Answering
+    // tells it this one will move itself; a screen that cannot answer is reloaded.
+    navigator.serviceWorker.addEventListener("message", (e) => {
+      if (e.data && e.data.type === "sfp-release" && e.ports[0]) e.ports[0].postMessage("ok");
+    });
     navigator.serviceWorker.register("sw.js").then(() => setTimeout(repairPush, 2500)).catch(() => {});
   }
 

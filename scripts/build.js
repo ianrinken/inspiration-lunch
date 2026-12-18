@@ -25,8 +25,10 @@ for (const d of DIRS) fs.cpSync(path.join(ROOT, d), path.join(OUT, d), { recursi
 {
   const hash = require("crypto").createHash("sha256");
   for (const f of FILES.filter((x) => x !== "sw.js").sort()) hash.update(f).update(fs.readFileSync(path.join(OUT, f)));
-  const stamp = hash.digest("hex").slice(0, 10);
   const sw = fs.readFileSync(path.join(OUT, "sw.js"), "utf8");
+  // The helper's own code counts too, so a change to it alone is a new release.
+  hash.update("sw.js").update(sw);
+  const stamp = hash.digest("hex").slice(0, 10);
   if (!sw.includes('const CACHE = "sfp-shell-v1";')) throw new Error("sw.js: cache name not found, cannot stamp the release");
   fs.writeFileSync(path.join(OUT, "sw.js"), sw.replace('const CACHE = "sfp-shell-v1";', `const CACHE = "sfp-shell-${stamp}";`));
 }

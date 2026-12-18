@@ -68,9 +68,32 @@ async function overflow(page) {
     // Grade first: it decides which schools are listed.
     await page.locator('.choice[data-grade="11"]').click();
     await page.locator('#sheet .choice[data-school="bvhs"]').click();
+    // The teams list is whatever the activities calendar has from today to
+    // the end of the school year, so it changes with the season. The journey
+    // follows the first one offered today instead of a named sport.
+    const listed = page.waitForResponse((r) => /[?&]list=activities\b/.test(r.url()) && r.ok(), { timeout: 15000 }).then((r) => r.json());
     await page.locator('[data-action="save-kid"]').click();
-    await page.locator(".follow-toggle", { hasText: /^Volleyball$/ }).waitFor({ timeout: 15000 });
-    await page.locator(".follow-toggle", { hasText: /^Volleyball$/ }).click();
+    const offered = ((await listed).activities || []).map((a) => a.act);
+    await page.locator('#sheet [data-action="save-follow"]').waitFor({ timeout: 15000 });
+    const toggles = await page.locator("#sheet .follow-toggle").count();
+    check("teams list shows what the activities calendar offers", offered.length ? toggles > 0 : toggles === 0 && await page.locator("#sheet .empty-note").isVisible(), `${offered.length} offered, ${toggles} listed`);
+    let followed = null;
+    if (toggles) {
+      const first = page.locator("#sheet .follow-toggle").first();
+      followed = await first.getAttribute("data-follow");
+      await first.click();
+      if (followed === null) {
+        // A sport with boys and girls teams asks which one before it follows.
+        const team = page.locator("#sheet .level-chip[data-follow-team]").first();
+        followed = await team.getAttribute("data-follow-team");
+        await team.click();
+      }
+      const pressed = await page.locator('#sheet .follow-toggle[aria-pressed="true"]').count();
+      const button = (await page.locator('#sheet [data-action="save-follow"]').innerText()).trim();
+      check(`picking a team (${followed}) marks it and the button counts it`, offered.includes(followed) && pressed === 1 && button === "Save 1 activity", `${followed}: ${pressed} marked, button "${button}"`);
+    } else {
+      console.log("       (no activities on the calendar today, so setup skips the team)");
+    }
     await page.locator('[data-action="save-follow"]').click();
     // Right after setup: the offer of the 7 PM heads-up and the calendar.
     await page.locator('#sheet [data-action="close-sheet"]').waitFor({ timeout: 5000 }).catch(() => {});
@@ -80,6 +103,10 @@ async function overflow(page) {
     check("Today answers the day in one sentence", /school day|No school|late start|closed|Summer/i.test(await page.locator("#answerLine").innerText()));
     check("Today has the absence and call buttons under the day line", (await page.locator(".answer .tasks .task").count()) === 2);
     check("Today shows the new student", (await page.locator(".kid-sum .kid-name").first().textContent()) === "Maya");
+    {
+      const kept = (await page.evaluate(() => JSON.parse(localStorage.getItem("sfp-kids") || "[]"))).flatMap((k) => (k.follows || []).map((f) => f.act));
+      check(followed ? "the student keeps the team picked at setup" : "a student set up with no team follows none", followed ? kept.length === 1 && kept[0] === followed : kept.length === 0, `picked ${followed}, kept ${kept.join(", ") || "none"}`);
+    }
     if (await page.locator("#view-today .kid-sum [data-menu]").count()) {
       await page.locator("#view-today .kid-sum [data-menu]").first().click();
       await page.waitForTimeout(500);

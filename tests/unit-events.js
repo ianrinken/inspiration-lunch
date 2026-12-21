@@ -27,6 +27,14 @@ global.fetch = async (url) => {
 const DATA = require(path.join(ROOT, "data.js"));
 const GRADES = require(path.join(ROOT, "grades.js"));
 const events = require(path.join(ROOT, "netlify/functions/events.js"));
+// Feed tests read "the coming weeks" off the clock, and the fixture's football season is Aug 10 to Oct 29, 2026.
+// Pin the clock inside that season so these tests do not start failing every November.
+async function inSeason(fn, iso = "2026-09-01T17:00:00Z") {
+  const Real = Date, fixed = new Real(iso).getTime();
+  class Fake extends Real { constructor(...a) { super(...(a.length ? a : [fixed])); } static now() { return fixed; } }
+  global.Date = Fake;
+  try { return await fn(); } finally { global.Date = Real; }
+}
 const { openStore } = require(path.join(ROOT, "netlify/functions/lib/store.js"));
 const E = events._internals;
 
@@ -307,6 +315,7 @@ test("list=activities: { school, activities:[{ act, n, levels }] } for the range
 });
 
 test("legacy feed path: /feed/<linq|slug>/<grade|all>/<acts|all|none>/calendar.ics with none and only=1", async () => {
+  await inSeason(async () => {
   const linq = DATA.SCHOOLS.bvhs.linq;
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
   const SH = require(path.join(ROOT, "shared.js"));
@@ -349,9 +358,11 @@ test("legacy feed path: /feed/<linq|slug>/<grade|all>/<acts|all|none>/calendar.i
   // rolling window (today - 14 days onward), which stopped covering Oct 2 on Oct 16.
   const pinned = (await events.loadSchool("bvhs")).find((e) => e.id === "rg6kzk");
   assert.ok(pinned && String(pinned.d).replace(/-/g, "").startsWith("20261002"), "legacy id rg6kzk is still the Oct 2 event");
+  });
 });
 
 test("template feed path: base64url(school=&classOf=&follows=) uses the app's own rules", async () => {
+  await inSeason(async () => {
   const q = Buffer.from("school=bvhs&classOf=2030&follows=Football").toString("base64url");
   const r = await events.handler({ rawUrl: `https://brandonvalleylunch.com/feed/${q}/calendar.ics`, queryStringParameters: {} });
   assert.strictEqual(r.statusCode, 200);
@@ -371,6 +382,7 @@ test("template feed path: base64url(school=&classOf=&follows=) uses the app's ow
   // A grade outside the school is refused.
   const bad = Buffer.from("school=bes&classOf=2027&follows=").toString("base64url");
   assert.strictEqual((await events.handler({ rawUrl: `https://brandonvalleylunch.com/feed/${bad}/calendar.ics`, queryStringParameters: {} })).statusCode, 400);
+  });
 });
 
 test("format=ics: picked ids, and the custom one-off date", async () => {

@@ -18,6 +18,8 @@ const LIVE = process.env.BASE;
 const BASE = LIVE || `http://localhost:${PORT}`;
 const AXE = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const TABS = ["today", "lunch", "calendar", "guide", "school"];
+// Local runs pin the clock inside the fixture season (fall 2026) for the server and the browser.
+const FAKE_NOW = "2026-09-01T17:00:00Z";
 
 // Saved copies of the activities calendars, so a Bound outage can't fail the run.
 const cache = fs.mkdtempSync(path.join(os.tmpdir(), "sfp-journeys-"));
@@ -42,7 +44,7 @@ async function overflow(page) {
 }
 
 (async () => {
-  const server = LIVE ? null : spawn(process.execPath, [path.join(ROOT, "dev-server.js"), ROOT, String(PORT)], { env: { ...process.env, SFP_CACHE_DIR: cache }, stdio: "ignore" });
+  const server = LIVE ? null : spawn(process.execPath, ["--require", path.join(__dirname, "fake-now.js"), path.join(ROOT, "dev-server.js"), ROOT, String(PORT)], { env: { ...process.env, SFP_CACHE_DIR: cache, SFP_FAKE_NOW: FAKE_NOW }, stdio: "ignore" });
   if (server) await new Promise((r) => setTimeout(r, 800));
   // A server left running on this port would serve some other copy of the
   // app; refuse to test it.
@@ -53,6 +55,7 @@ async function overflow(page) {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, locale: "en-US" });
   const page = await ctx.newPage();
+  if (!LIVE) await page.clock.setFixedTime(new Date(FAKE_NOW));
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });

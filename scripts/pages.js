@@ -50,7 +50,7 @@ function daysOff(s) {
 function page(s) {
   const slug = SLUG[s.id];
   const others = Object.values(DATA.SCHOOLS).filter((x) => x.id !== s.id);
-  const title = `${s.name}: lunch menu, bell schedule, games and days off`;
+  const title = `${s.name}: lunch menu, bell schedule, games, days off`;
   const desc = `${s.name} in Brandon, SD: this week's lunch menu, the bell schedule, upcoming games and events, days off, the student handbook and the supply list, in one place for parents.`;
   const ld = { "@context": "https://schema.org", "@type": "School", name: s.name, url: s.site, telephone: s.phone, address: { "@type": "PostalAddress", streetAddress: s.address.split(",")[0], addressLocality: "Brandon", addressRegion: "SD", postalCode: "57005" } };
   return `<!doctype html>
